@@ -40,8 +40,7 @@ devtools::install_github("sajuukLyu/ggunchull", type = "source")
 ### 2. Install SeuratUnchull
 
 ```r
-# From local source
-devtools::install("path/to/SeuratUnchull")
+devtools::install_github("Landau1994/SeuratUnchull")
 ```
 
 ### 3. Optional: install ggnewscale
@@ -51,6 +50,16 @@ Required only when using `plot_umap_dual()` with `show_border = TRUE`
 
 ```r
 install.packages("ggnewscale")
+```
+
+### All-in-one
+
+```r
+# Install all dependencies at once
+if (!requireNamespace("devtools", quietly = TRUE)) install.packages("devtools")
+devtools::install_github("sajuukLyu/ggunchull", type = "source")
+devtools::install_github("Landau1994/SeuratUnchull")
+install.packages("ggnewscale")  # optional, for show_border = TRUE
 ```
 
 ---
