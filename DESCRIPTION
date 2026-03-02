@@ -1,22 +1,23 @@
 Package: SeuratUnchull
-Title: Add ggunchull Contours to Seurat UMAP Plots
-Version: 0.1.0
+Title: Density-Based Group Contours on Seurat UMAP Plots
+Version: 0.3.0
 Authors@R: person("First", "Last", email = "your@email.com", role = c("aut", "cre"))
-Description: Provides two plotting functions that wrap ggunchull's stat_unchull
-    to draw smooth group contours directly from a Seurat object.
-    plot_umap_unchull() draws a single-level contour coloured by any meta.data
-    column. plot_umap_dual() overlays lineage-level hulls (border and/or fill)
-    behind cell-type-coloured points, using ggnewscale when independent colour
-    scales are required.
+Description: Provides two plotting functions for Seurat UMAP visualisation.
+    plot_umap_unchull() draws KDE-based density contours that follow the actual
+    point distribution of each group, handling elongated or multi-island clusters
+    correctly. plot_umap_dual() overlays lineage-level hulls behind cell-type
+    coloured points, using ggnewscale when independent colour scales are required.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
-RoxygenNote: 7.3.2
+RoxygenNote: 7.3.3
 Imports:
     ggplot2,
-    ggunchull,
+    MASS,
     Seurat
 Suggests:
     ggnewscale,
+    sf,
+    smoothr,
     testthat (>= 3.0.0)
 Config/testthat/edition: 3

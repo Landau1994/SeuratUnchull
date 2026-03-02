@@ -1,9 +1,10 @@
-#' Plot UMAP with lineage ggunchull contours and cell-type point colouring
+#' Plot UMAP with lineage density contours and cell-type point colouring
 #'
-#' Draws lineage-level hulls (border and/or fill) as background, with points
+#' Draws lineage-level KDE density contours as background, with points
 #' coloured by cell type. When `show_border = TRUE`, `ggnewscale` is used to
 #' allow independent colour scales for the lineage border and the cell-type
-#' points.
+#' points.  Each lineage contour follows the actual point distribution, so
+#' elongated or multi-island lineages are handled correctly.
 #'
 #' @param seurat_obj        A Seurat object.
 #' @param reduction         Dimensional reduction name (default: `"umap"`).
@@ -12,11 +13,10 @@
 #'   If `NULL`, `lineage_map` must be supplied.
 #' @param lineage_map       Named character vector mapping cell type -> lineage,
 #'   used to derive lineage when `lineage_col` is `NULL`.
-#' @param lineage_delta_r   Lineage hull expansion as a fraction of the x-axis
-#'   range (default: `0.07`).
-#' @param th_r              Simplification threshold as a fraction of the x-axis
-#'   range (default: `0.03`).
-#' @param n                 Number of smoothing iterations (default: `5`).
+#' @param level             KDE density contour level as a fraction of each
+#'   lineage's peak density (default: `0.1`).  Lower = more generous boundary;
+#'   higher = tight core.
+#' @param n_grid            KDE grid resolution (default: `200`).
 #' @param point_size        Point size (default: `1`).
 #' @param border_alpha      Lineage hull border transparency (default: `0.9`).
 #' @param fill_alpha        Lineage hull fill transparency (default: `0.15`).
@@ -30,56 +30,26 @@
 #' @param show_contour_key  Show the lineage contour entry in the legend
 #'   (default: `TRUE`).
 #' @param title             Plot title.
+#' @param merge_islands     Logical; merge disconnected contour islands of the
+#'   same lineage via morphological close (default: `FALSE`).  Requires `sf`.
+#' @param merge_dist        Buffer distance for island merging (`NULL` =
+#'   auto 5 %% of embedding range).
 #'
 #' @return A `ggplot` object.
 #' @export
 #'
-#' @importFrom ggplot2 ggplot aes geom_point labs theme element_blank element_line
-#'   scale_color_manual scale_fill_manual scale_color_discrete scale_fill_discrete
-#' @importFrom ggunchull stat_unchull
+#' @importFrom ggplot2 ggplot aes geom_point geom_polygon labs theme
+#'   element_blank element_line scale_color_manual scale_fill_manual
+#'   scale_color_discrete scale_fill_discrete
+#' @importFrom MASS kde2d
 #' @importFrom Seurat Embeddings
-#'
-#' @examples
-#' \dontrun{
-#' seurat_obj <- readRDS("your_seurat.rds")
-#'
-#' # Define lineage map
-#' lineage_map <- c(
-#'   "Naive CD4 T"  = "T cell", "Memory CD4 T" = "T cell", "CD8 T" = "T cell",
-#'   "CD14+ Mono"   = "Monocyte", "FCGR3A+ Mono" = "Monocyte",
-#'   "B"            = "B cell",
-#'   "NK"           = "NK cell",
-#'   "DC"           = "DC",
-#'   "Platelet"     = "Platelet"
-#' )
-#'
-#' # Border only (default)
-#' p <- plot_umap_dual(seurat_obj, celltype_col = "celltype",
-#'                     lineage_map = lineage_map)
-#'
-#' # Fill only
-#' p <- plot_umap_dual(seurat_obj, celltype_col = "celltype",
-#'                     lineage_map = lineage_map,
-#'                     show_border = FALSE, show_fill = TRUE)
-#'
-#' # Both border and fill
-#' p <- plot_umap_dual(seurat_obj, celltype_col = "celltype",
-#'                     lineage_map = lineage_map,
-#'                     show_border = TRUE, show_fill = TRUE)
-#'
-#' # Pre-computed lineage column, hide contour legend
-#' seurat_obj$lineage <- lineage_map[as.character(seurat_obj$celltype)]
-#' p <- plot_umap_dual(seurat_obj, celltype_col = "celltype",
-#'                     lineage_col = "lineage", show_contour_key = FALSE)
-#' }
 plot_umap_dual <- function(seurat_obj,
                            reduction        = "umap",
                            celltype_col     = "celltype",
                            lineage_col      = NULL,
                            lineage_map      = NULL,
-                           lineage_delta_r  = 0.07,
-                           th_r             = 0.03,
-                           n                = 5,
+                           level            = 0.1,
+                           n_grid           = 200,
                            point_size       = 1,
                            border_alpha     = 0.9,
                            fill_alpha       = 0.15,
@@ -88,7 +58,9 @@ plot_umap_dual <- function(seurat_obj,
                            celltype_colors  = NULL,
                            lineage_colors   = NULL,
                            show_contour_key = TRUE,
-                           title            = NULL) {
+                           title            = NULL,
+                           merge_islands    = FALSE,
+                           merge_dist       = NULL) {
 
   if (!show_border && !show_fill)
     stop("At least one of 'show_border' or 'show_fill' must be TRUE.")
@@ -109,33 +81,63 @@ plot_umap_dual <- function(seurat_obj,
   coords         <- extract_umap_data(seurat_obj, reduction, celltype_col)
   coords$lineage <- seurat_obj[[lineage_col, drop = TRUE]][rownames(coords)]
 
-  x_range       <- diff(range(coords$UMAP_1))
-  delta_lineage <- x_range * lineage_delta_r
-  th            <- x_range * th_r
-
-  # -- build hull layer -------------------------------------------------------
-  if (show_border && show_fill) {
-    hull_aes   <- ggplot2::aes(color = lineage, fill = lineage)
-    hull_fixed <- list(alpha = border_alpha)
-  } else if (show_border) {
-    hull_aes   <- ggplot2::aes(color = lineage)
-    hull_fixed <- list(fill = NA, alpha = border_alpha)
-  } else {
-    hull_aes   <- ggplot2::aes(fill = lineage)
-    hull_fixed <- list(color = NA, alpha = fill_alpha)
+  if (merge_islands && is.null(merge_dist)) {
+    merge_dist <- max(diff(range(coords$UMAP_1)),
+                      diff(range(coords$UMAP_2))) * 0.05
   }
 
-  hull_layer <- do.call(
-    ggunchull::stat_unchull,
-    c(list(mapping = hull_aes, n = n, delta = delta_lineage, th = th,
-           show.legend = show_contour_key),
-      hull_fixed)
-  )
+  # -- base plot (hull layers are added first so points sit on top) -----------
+  p <- ggplot2::ggplot(coords, ggplot2::aes(x = UMAP_1, y = UMAP_2))
 
-  # -- assemble plot -----------------------------------------------------------
-  p <- ggplot2::ggplot(coords, ggplot2::aes(x = UMAP_1, y = UMAP_2)) + hull_layer
+  # -- KDE contour per lineage ------------------------------------------------
+  lineages <- levels(factor(coords$lineage))
+  for (lin in lineages) {
+    lin_data <- coords[!is.na(coords$lineage) & coords$lineage == lin, ]
+    if (nrow(lin_data) < 5L) next
 
-  # Lineage colour scales (registered before new_scale_color())
+    hull <- .density_contour(lin_data$UMAP_1, lin_data$UMAP_2,
+                             level = level, n_grid = n_grid)
+    if (is.null(hull)) next
+
+    if (merge_islands)
+      hull <- .merge_contour_islands(hull, buffer_dist = merge_dist)
+
+    hull$lineage <- lin
+    hull$poly_id <- paste(lin, hull$piece, sep = ".")
+
+    if (show_border && show_fill) {
+      p <- p + ggplot2::geom_polygon(
+        data        = hull,
+        mapping     = ggplot2::aes(x = x, y = y, group = poly_id,
+                                   color = lineage, fill = lineage),
+        alpha       = border_alpha,
+        inherit.aes = FALSE,
+        show.legend = show_contour_key
+      )
+    } else if (show_border) {
+      p <- p + ggplot2::geom_polygon(
+        data        = hull,
+        mapping     = ggplot2::aes(x = x, y = y, group = poly_id,
+                                   color = lineage),
+        fill        = NA,
+        alpha       = border_alpha,
+        inherit.aes = FALSE,
+        show.legend = show_contour_key
+      )
+    } else {
+      p <- p + ggplot2::geom_polygon(
+        data        = hull,
+        mapping     = ggplot2::aes(x = x, y = y, group = poly_id,
+                                   fill = lineage),
+        color       = NA,
+        alpha       = fill_alpha,
+        inherit.aes = FALSE,
+        show.legend = show_contour_key
+      )
+    }
+  }
+
+  # -- lineage colour scales (registered before new_scale_color()) ------------
   if (show_border) {
     p <- p + if (!is.null(lineage_colors))
       ggplot2::scale_color_manual(name = lineage_col, values = lineage_colors)
@@ -147,13 +149,12 @@ plot_umap_dual <- function(seurat_obj,
 
   if (show_fill) {
     p <- p + if (!is.null(lineage_colors))
-      ggplot2::scale_fill_manual(name = lineage_col, values = lineage_colors,
-                                 alpha = if (show_border) fill_alpha else 1)
+      ggplot2::scale_fill_manual(name = lineage_col, values = lineage_colors)
     else
       ggplot2::scale_fill_discrete(name = lineage_col)
   }
 
-  # Points: cell-type colour (independent scale after new_scale_color())
+  # -- points: cell-type colour (independent scale) ---------------------------
   p <- p +
     ggplot2::geom_point(ggplot2::aes(color = group), size = point_size, shape = 16) +
     ggplot2::labs(title = title, color = celltype_col) +
@@ -169,3 +170,4 @@ plot_umap_dual <- function(seurat_obj,
 
   p
 }
+

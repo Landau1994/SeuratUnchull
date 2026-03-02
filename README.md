@@ -1,106 +1,85 @@
 # SeuratUnchull
 
-**SeuratUnchull** is an R package that brings smooth non-convex group contours
-to [Seurat](https://satijalab.org/seurat/) UMAP plots by providing a thin,
-convenient wrapper around the
-[ggunchull](https://github.com/sajuukLyu/ggunchull) package by
-[@sajuukLyu](https://github.com/sajuukLyu).
+**SeuratUnchull** is an R package that draws smooth, density-based group
+contours on [Seurat](https://satijalab.org/seurat/) UMAP (or other
+dimensionality-reduction) plots.
+
+For each group a 2-D kernel density estimate (KDE) is computed via
+`MASS::kde2d` and the chosen iso-density contour is drawn as a polygon.
+The contour follows the actual point distribution — elongated, concave,
+or multi-island clusters are all handled correctly.
 
 ---
 
-## Motivation
+## What's new in v0.3.0
 
-[ggunchull](https://github.com/sajuukLyu/ggunchull) provides `stat_unchull`,
-a ggplot2 extension that draws smooth, **non-convex** hulls around arbitrary
-groups of points. It works by:
-
-1. Partitioning the space around each group into angular sectors
-2. Estimating the hull edge per sector (at a configurable quantile)
-3. Extending and simplifying the boundary
-4. Smoothing it with iterative convolution
-
-This produces visually clean, biologically interpretable cluster boundaries
-that adapt to non-convex shapes — ideal for single-cell UMAP plots.
-
-`SeuratUnchull` removes the need to manually extract embeddings and metadata
-from a Seurat object every time you want this effect. Pass your Seurat object
-directly, optionally supply a lineage map, and get a publication-ready ggplot
-back.
+- **Island merging** (`merge_islands = TRUE`):
+  When a group has several disconnected contour islands, they can now be
+  automatically bridged into connected outlines via a morphological close
+  operation (dilate → union → erode), powered by the `sf` package.
+  The `smoothr` package is used for post-smoothing when available.
 
 ---
 
 ## Installation
 
-### 1. Install ggunchull (dependency)
-
 ```r
-devtools::install_github("sajuukLyu/ggunchull", type = "source")
-```
-
-### 2. Install SeuratUnchull
-
-```r
-devtools::install_github("Landau1994/SeuratUnchull")
-```
-
-### 3. Optional: install ggnewscale
-
-Required only when using `plot_umap_dual()` with `show_border = TRUE`
-(independent colour scales for lineage border and cell-type points):
-
-```r
-install.packages("ggnewscale")
-```
-
-### All-in-one
-
-```r
-# Install all dependencies at once
+# Install from GitHub
 if (!requireNamespace("devtools", quietly = TRUE)) install.packages("devtools")
-devtools::install_github("sajuukLyu/ggunchull", type = "source")
 devtools::install_github("Landau1994/SeuratUnchull")
-install.packages("ggnewscale")  # optional, for show_border = TRUE
+```
+
+### Optional packages
+
+| Package | When needed |
+|---------|-------------|
+| [ggnewscale](https://eliocamp.github.io/ggnewscale/) | `plot_umap_dual()` with `show_border = TRUE` |
+| [sf](https://r-spatial.github.io/sf/) | `merge_islands = TRUE` |
+| [smoothr](https://strimas.com/smoothr/) | Smoother bridges when merging islands |
+
+```r
+install.packages(c("ggnewscale", "sf", "smoothr"))
 ```
 
 ---
 
 ## Functions
 
-### `plot_umap_unchull()` — single-level contours
+### `plot_umap_unchull()` — single-level KDE contours
 
-Draws `stat_unchull` contours coloured by **one** meta.data variable.
+Draws KDE density contours coloured by **one** `meta.data` variable.
 
 ```r
 plot_umap_unchull(
   seurat_obj,
-  reduction  = "umap",
-  group_by   = "seurat_clusters",
-  delta_r    = 0.03,   # hull expansion (fraction of x-axis range)
-  th_r       = 0.03,   # simplification threshold
-  n          = 5,      # smoothing iterations
-  point_size = 0.3,
-  alpha      = 0.3,    # contour fill transparency
-  colors     = NULL,   # named colour vector, NULL = ggplot2 defaults
-  title      = NULL
+  reduction     = "umap",
+  group_by      = "seurat_clusters",
+  level         = 0.1,    # fraction of peak density (lower = more generous)
+  n_grid        = 200,    # KDE grid resolution (higher = smoother)
+  point_size    = 0.3,
+  alpha         = 0.3,    # contour fill transparency
+  colors        = NULL,   # named colour vector; NULL = ggplot2 defaults
+  title         = NULL,
+  merge_islands = FALSE,  # bridge disconnected islands (requires sf)
+  merge_dist    = NULL    # buffer distance; NULL = auto (5% of range)
 )
 ```
 
-### `plot_umap_dual()` — lineage + cell-type dual annotation
+### `plot_umap_dual()` — lineage contour + cell-type points
 
-Draws lineage-level hulls (border and/or fill) as background, with points
-coloured by cell type. The two layers use independent colour scales via
-`ggnewscale`.
+Draws lineage-level KDE contours (border and/or fill) as background,
+with points coloured by cell type.  Uses `ggnewscale` for independent
+colour scales when `show_border = TRUE`.
 
 ```r
 plot_umap_dual(
   seurat_obj,
   reduction        = "umap",
   celltype_col     = "celltype",
-  lineage_col      = NULL,        # use pre-computed column, or supply lineage_map
+  lineage_col      = NULL,        # pre-computed column, or supply lineage_map
   lineage_map      = NULL,        # named vector: cell type -> lineage
-  lineage_delta_r  = 0.07,
-  th_r             = 0.03,
-  n                = 5,
+  level            = 0.1,
+  n_grid           = 200,
   point_size       = 1,
   border_alpha     = 0.9,
   fill_alpha       = 0.15,
@@ -108,8 +87,10 @@ plot_umap_dual(
   show_fill        = FALSE,       # fill lineage hull
   celltype_colors  = NULL,
   lineage_colors   = NULL,
-  show_contour_key = TRUE,        # show/hide lineage entry in legend
-  title            = NULL
+  show_contour_key = TRUE,
+  title            = NULL,
+  merge_islands    = FALSE,
+  merge_dist       = NULL
 )
 ```
 
@@ -117,7 +98,7 @@ plot_umap_dual(
 
 ## Usage
 
-### Single-level contours (`plot_umap_unchull`)
+### Single-level contours
 
 ```r
 library(SeuratUnchull)
@@ -127,31 +108,40 @@ data(pbmc3k.final)
 seu <- Seurat::UpdateSeuratObject(pbmc3k.final)
 seu$celltype <- seu$seurat_annotations
 
-# Contours coloured by cell type
+# Default: contours by cell type
 p <- plot_umap_unchull(seu, group_by = "celltype",
                        title = "PBMC 3k — cell type")
 print(p)
 
-# Contours coloured by cluster (default group_by)
-p <- plot_umap_unchull(seu)
+# Tighter contour (only the densest core)
+p <- plot_umap_unchull(seu, group_by = "celltype", level = 0.3)
 
-# Custom hull parameters
-p <- plot_umap_unchull(
-  seu,
-  group_by   = "celltype",
-  delta_r    = 0.05,   # looser contour expansion
-  th_r       = 0.02,
-  n          = 8,      # smoother contours
-  point_size = 0.5,
-  alpha      = 0.2,
-  title      = "Cell Type UMAP"
-)
-ggsave("umap_unchull.pdf", p, width = 7, height = 6)
+# More generous contour
+p <- plot_umap_unchull(seu, group_by = "celltype", level = 0.05)
 ```
 
-### Lineage-level contours
+### Merging disconnected islands
 
-Collapse related cell types into broader lineages and draw one hull per lineage:
+When lowering `level` produces too many small fragments, use
+`merge_islands = TRUE` to bridge nearby islands of the same group:
+
+```r
+# Auto merge_dist (5% of UMAP range)
+p <- plot_umap_unchull(seu, group_by = "celltype",
+                       level = 0.1, merge_islands = TRUE)
+
+# Manual merge_dist for finer control
+p <- plot_umap_unchull(seu, group_by = "celltype",
+                       level = 0.1,
+                       merge_islands = TRUE, merge_dist = 1.5)
+```
+
+The merging works via a morphological close: each contour polygon is
+buffered outward by `merge_dist`, overlapping polygons are unioned,
+then the result is eroded back.  Gaps up to approximately 2 ×
+`merge_dist` can be bridged.
+
+### Lineage-level contours
 
 ```r
 lineage_map <- c(
@@ -177,49 +167,26 @@ seu$lineage <- factor(seu$lineage,
 
 p <- plot_umap_unchull(seu, group_by = "lineage",
                        title = "PBMC 3k — lineage")
-print(p)
 ```
 
-### Dual annotation — lineage contour + cell-type points (`plot_umap_dual`)
-
-Overlay lineage hulls behind cell-type-coloured points in a single plot:
+### Dual annotation — lineage contour + cell-type points
 
 ```r
-# Border only (default) — requires ggnewscale
 p <- plot_umap_dual(
   seu,
   celltype_col     = "celltype",
   lineage_col      = "lineage",
   show_contour_key = FALSE,
-  title            = "PBMC 3k — lineage border + cell-type points"
-)
-print(p)
-
-# Supply the map directly without pre-computing seu$lineage
-p <- plot_umap_dual(
-  seu,
-  celltype_col = "celltype",
-  lineage_map  = lineage_map
+  title            = "Lineage border + cell-type points"
 )
 
-# Fill only — no ggnewscale needed
+# With island merging
 p <- plot_umap_dual(
   seu,
-  celltype_col = "celltype",
-  lineage_col  = "lineage",
-  show_border  = FALSE,
-  show_fill    = TRUE
-)
-
-# Border + fill simultaneously
-p <- plot_umap_dual(
-  seu,
-  celltype_col = "celltype",
-  lineage_col  = "lineage",
-  show_border  = TRUE,
-  show_fill    = TRUE,
-  border_alpha = 0.8,
-  fill_alpha   = 0.1
+  celltype_col  = "celltype",
+  lineage_col   = "lineage",
+  merge_islands = TRUE,
+  title         = "Merged lineage contours"
 )
 ```
 
@@ -227,36 +194,34 @@ p <- plot_umap_dual(
 
 ## How the contours work
 
-`SeuratUnchull` delegates all hull geometry to `ggunchull::stat_unchull`.
-The key parameters exposed in this package (`delta_r`, `th_r`, `n`) are
-computed relative to the x-axis range of your UMAP so that they scale
-automatically across datasets:
+For each group the following pipeline runs:
 
-| Parameter | Maps to | Effect |
-|-----------|---------|--------|
-| `delta_r × range(x)` | `delta` in `stat_unchull` | Outward expansion of the hull |
-| `th_r × range(x)` | `th` in `stat_unchull` | Simplification of the hull boundary |
-| `n` | `n` in `stat_unchull` | Smoothing iterations (higher = smoother) |
+1. **KDE** — `MASS::kde2d` computes a 2-D kernel density on the
+   embedding coordinates (grid resolution controlled by `n_grid`).
+2. **Contour extraction** — `grDevices::contourLines` extracts the
+   iso-density contour at the specified `level` (fraction of peak
+   density, normalised to [0, 1]).
+3. **Island merging** (optional) — when `merge_islands = TRUE`,
+   disconnected contour polygons are bridged via `sf::st_buffer` →
+   `sf::st_union` → negative `sf::st_buffer`.  `smoothr::smooth` is
+   applied if available.
 
-For full control over all `stat_unchull` parameters (`nbin`, `nsm`, `addsm`,
-`qval`, `sfac`), use `ggunchull` directly.
+| Parameter | Effect |
+|-----------|--------|
+| `level` | Density threshold — lower = more generous boundary; higher = tighter core |
+| `n_grid` | KDE resolution — higher = smoother contours |
+| `merge_islands` | Bridge disconnected islands of the same group |
+| `merge_dist` | Buffer radius for island bridging; `NULL` = 5 % of embedding range |
 
 ---
 
 ## Dependencies
 
-| Package | Role |
-|---------|------|
-| [Seurat](https://satijalab.org/seurat/) | Source of UMAP embeddings and metadata |
-| [ggplot2](https://ggplot2.tidyverse.org/) | Plot construction |
-| [ggunchull](https://github.com/sajuukLyu/ggunchull) | Non-convex hull geometry (`stat_unchull`) |
-| [ggnewscale](https://eliocamp.github.io/ggnewscale/) | Independent colour scales (suggested; needed for `show_border = TRUE`) |
-
----
-
-## Acknowledgements
-
-The hull algorithm and `stat_unchull` are entirely the work of
-[@sajuukLyu](https://github.com/sajuukLyu) in the
-[ggunchull](https://github.com/sajuukLyu/ggunchull) package.
-`SeuratUnchull` simply provides a Seurat-aware interface on top of it.
+| Package | Role | Required |
+|---------|------|----------|
+| [Seurat](https://satijalab.org/seurat/) | UMAP embeddings and metadata | Yes |
+| [ggplot2](https://ggplot2.tidyverse.org/) | Plot construction | Yes |
+| [MASS](https://cran.r-project.org/package=MASS) | 2-D kernel density estimation | Yes |
+| [ggnewscale](https://eliocamp.github.io/ggnewscale/) | Independent colour scales in `plot_umap_dual` | Suggested |
+| [sf](https://r-spatial.github.io/sf/) | Island merging geometry | Suggested |
+| [smoothr](https://strimas.com/smoothr/) | Post-merge smoothing | Suggested |
