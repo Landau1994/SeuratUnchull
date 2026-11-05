@@ -11,6 +11,25 @@ or multi-island clusters are all handled correctly.
 
 ---
 
+## What's new in v0.3.2
+
+- **Lineage order fix** (`plot_umap_dual()`): contour draw order and the
+  contour legend previously fell back to alphabetical order when the lineage
+  column was a character vector. Order is now resolved as:
+  explicit `lineage_levels` argument > factor levels of the lineage column >
+  `names(lineage_colors)` > alphabetical.
+
+---
+
+## What's new in v0.3.1
+
+- **Border styling** (`plot_umap_dual()`): new `border_linetype` and
+  `border_linewidth` parameters — the lineage contour can now be drawn as a
+  dashed/dotted line (e.g. `border_linetype = "dashed"`), and its width is
+  tunable (default `0.8`).
+
+---
+
 ## What's new in v0.3.0
 
 - **Island merging** (`merge_islands = TRUE`):

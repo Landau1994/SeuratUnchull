@@ -19,6 +19,11 @@
 #' @param n_grid            KDE grid resolution (default: `200`).
 #' @param point_size        Point size (default: `1`).
 #' @param border_alpha      Lineage hull border transparency (default: `0.9`).
+#' @param border_linetype   Line type for the lineage hull border (default:
+#'   `"solid"`). Any value accepted by ggplot2 (e.g. `"dashed"`, `"dotted"`,
+#'   or a custom string like `"22"`) can be used.
+#' @param border_linewidth  Line width for the lineage hull border (default:
+#'   `0.8`).
 #' @param fill_alpha        Lineage hull fill transparency (default: `0.15`).
 #' @param show_border       Draw lineage hull border (default: `TRUE`).
 #'   Requires the `ggnewscale` package.
@@ -27,6 +32,10 @@
 #'   ggplot2 defaults.
 #' @param lineage_colors    Named colour vector for lineages; `NULL` uses
 #'   ggplot2 defaults.
+#' @param lineage_levels    Optional character vector fixing the order of the
+#'   lineage levels (contour draw order + contour legend order). If `NULL`,
+#'   order is taken from the lineage column when it is a factor, then from
+#'   `names(lineage_colors)`, then alphabetically.
 #' @param show_contour_key  Show the lineage contour entry in the legend
 #'   (default: `TRUE`).
 #' @param title             Plot title.
@@ -52,11 +61,14 @@ plot_umap_dual <- function(seurat_obj,
                            n_grid           = 200,
                            point_size       = 1,
                            border_alpha     = 0.9,
+                           border_linetype  = "solid",
+                           border_linewidth = 0.8,
                            fill_alpha       = 0.15,
                            show_border      = TRUE,
                            show_fill        = FALSE,
                            celltype_colors  = NULL,
                            lineage_colors   = NULL,
+                           lineage_levels   = NULL,
                            show_contour_key = TRUE,
                            title            = NULL,
                            merge_islands    = FALSE,
@@ -89,8 +101,27 @@ plot_umap_dual <- function(seurat_obj,
   # -- base plot (hull layers are added first so points sit on top) -----------
   p <- ggplot2::ggplot(coords, ggplot2::aes(x = UMAP_1, y = UMAP_2))
 
+  # -- resolve lineage level order (contour draw + legend order) --------------
+  # Priority: explicit lineage_levels > factor column levels >
+  # names(lineage_colors) > alphabetical
+  lin_chars <- as.character(coords$lineage)
+  if (!is.null(lineage_levels)) {
+    missing_lv <- setdiff(unique(lin_chars[!is.na(lin_chars)]), lineage_levels)
+    if (length(missing_lv) > 0L)
+      stop("lineage_levels is missing: ", paste(missing_lv, collapse = ", "))
+    lin_order <- lineage_levels
+  } else if (is.factor(coords$lineage)) {
+    lin_order <- levels(droplevels(coords$lineage))
+  } else if (!is.null(lineage_colors)) {
+    lin_order <- c(intersect(names(lineage_colors), unique(lin_chars)),
+                   setdiff(unique(lin_chars), names(lineage_colors)))
+  } else {
+    lin_order <- levels(factor(lin_chars))
+  }
+  coords$lineage <- factor(lin_chars, levels = lin_order)
+  lineages <- lin_order
+
   # -- KDE contour per lineage ------------------------------------------------
-  lineages <- levels(factor(coords$lineage))
   for (lin in lineages) {
     lin_data <- coords[!is.na(coords$lineage) & coords$lineage == lin, ]
     if (nrow(lin_data) < 5L) next
@@ -102,7 +133,7 @@ plot_umap_dual <- function(seurat_obj,
     if (merge_islands)
       hull <- .merge_contour_islands(hull, buffer_dist = merge_dist)
 
-    hull$lineage <- lin
+    hull$lineage <- factor(lin, levels = lineages)
     hull$poly_id <- paste(lin, hull$piece, sep = ".")
 
     if (show_border && show_fill) {
@@ -111,6 +142,8 @@ plot_umap_dual <- function(seurat_obj,
         mapping     = ggplot2::aes(x = x, y = y, group = poly_id,
                                    color = lineage, fill = lineage),
         alpha       = border_alpha,
+        linetype    = border_linetype,
+        linewidth   = border_linewidth,
         inherit.aes = FALSE,
         show.legend = show_contour_key
       )
@@ -121,6 +154,8 @@ plot_umap_dual <- function(seurat_obj,
                                    color = lineage),
         fill        = NA,
         alpha       = border_alpha,
+        linetype    = border_linetype,
+        linewidth   = border_linewidth,
         inherit.aes = FALSE,
         show.legend = show_contour_key
       )

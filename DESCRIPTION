@@ -1,7 +1,7 @@
 Package: SeuratUnchull
 Title: Density-Based Group Contours on Seurat UMAP Plots
-Version: 0.3.0
-Authors@R: person("First", "Last", email = "your@email.com", role = c("aut", "cre"))
+Version: 0.3.2
+Authors@R: person("longtengwang", email = "longtenwang@gmail.com", role = c("aut", "cre"))
 Description: Provides two plotting functions for Seurat UMAP visualisation.
     plot_umap_unchull() draws KDE-based density contours that follow the actual
     point distribution of each group, handling elongated or multi-island clusters

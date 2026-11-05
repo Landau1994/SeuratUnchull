@@ -14,11 +14,14 @@ plot_umap_dual(
   n_grid = 200,
   point_size = 1,
   border_alpha = 0.9,
+  border_linetype = "solid",
+  border_linewidth = 0.8,
   fill_alpha = 0.15,
   show_border = TRUE,
   show_fill = FALSE,
   celltype_colors = NULL,
   lineage_colors = NULL,
+  lineage_levels = NULL,
   show_contour_key = TRUE,
   title = NULL,
   merge_islands = FALSE,
@@ -48,6 +51,13 @@ higher = tight core.}
 
 \item{border_alpha}{Lineage hull border transparency (default: \code{0.9}).}
 
+\item{border_linetype}{Line type for the lineage hull border (default:
+\code{"solid"}). Any value accepted by ggplot2 (e.g. \code{"dashed"}, \code{"dotted"},
+or a custom string like \code{"22"}) can be used.}
+
+\item{border_linewidth}{Line width for the lineage hull border (default:
+\code{0.8}).}
+
 \item{fill_alpha}{Lineage hull fill transparency (default: \code{0.15}).}
 
 \item{show_border}{Draw lineage hull border (default: \code{TRUE}).
@@ -60,6 +70,11 @@ ggplot2 defaults.}
 
 \item{lineage_colors}{Named colour vector for lineages; \code{NULL} uses
 ggplot2 defaults.}
+
+\item{lineage_levels}{Optional character vector fixing the order of the
+lineage levels (contour draw order + contour legend order). If \code{NULL},
+order is taken from the lineage column when it is a factor, then from
+\code{names(lineage_colors)}, then alphabetically.}
 
 \item{show_contour_key}{Show the lineage contour entry in the legend
 (default: \code{TRUE}).}
